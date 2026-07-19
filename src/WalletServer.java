@@ -9,26 +9,22 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class WalletServer {
+    private static final Object lock = new Object();
     private static final int PORT = 8081;
     private static double walletBalance = 1000.0;
 
     public static void main(String[] args) {
         System.out.println("Стартуем многопоточный сервер микрокошелька на порту " + PORT + "...");
 
-        // Создаем пул потоков (например, фиксированный на 10 потоков).
-        // Это значит, что наш сервер сможет обрабатывать 10 запросов ОДНОВРЕМЕННО.
         ExecutorService threadPool = Executors.newFixedThreadPool(10);
 
         try (ServerSocket serverSocket = new ServerSocket(PORT)) {
             while (true) {
-                // Ждем подключение. accept() по-прежнему блокирующий.
                 Socket clientSocket = serverSocket.accept();
 
-                // Как только клиент подключился, мы отдаем задачу в пул потоков и сразу же
-                // возвращаемся наверх цикла ждать следующего клиента!
                 threadPool.submit(() -> {
-                    try (Socket socket = clientSocket) { // socket закроется автоматически
-                        handleClient(socket);
+                    try (Socket socket = clientSocket) {
+                        handleClientPost(socket);
                     } catch (Exception e) {
                         System.err.println("Ошибка обработки клиента в потоке " + Thread.currentThread().getName() + ": " + e.getMessage());
                     }
@@ -148,9 +144,14 @@ public class WalletServer {
                     httpStatus = "400 Bad Request";
                     jsonResponse = "{\"error\": \"Сумма пополнения должна быть больше 0\"}";
                 } else {
-                    walletBalance += amount; // Меняем баланс в памяти!
-                    httpStatus = "200 OK";
-                    jsonResponse = "{\"status\": \"success\", \"new_balance\": " + walletBalance + "}";
+                    synchronized (lock) {
+                        walletBalance += amount;
+                        jsonResponse = "{\"status\": \"success\", \"new_balance\": " + walletBalance + "}";
+                        httpStatus = "200 OK";
+                    }
+//                    walletBalance += amount; // Меняем баланс в памяти!
+
+//                    jsonResponse = "{\"status\": \"success\", \"new_balance\": " + walletBalance + "}";
                 }
             } catch (Exception e) {
                 httpStatus = "400 Bad Request";
